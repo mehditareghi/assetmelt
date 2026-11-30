@@ -36,7 +36,7 @@ faq:
     answer: "Most converters export only the first frame as a still image. For true animation, use video formats like MP4 or WebM instead of converting to GIF."
 ---
 
-Modern websites serve **WebP and AVIF** because those formats compress photos better than JPEG. The problem starts when you save an image from one of those sites and try to upload it somewhere else — email campaigns reject it, print shops show an error, Shopify or WordPress won't accept it, ad managers flag it as unsupported, legacy CMS upload forms expect `.jpg` only, or Office and Google Slides refuse to embed it.
+Modern websites serve **WebP and AVIF** because those formats compress photos better than JPEG. The problem starts when you save an image from one of those sites and try to upload it somewhere else — email campaigns reject it, print shops show an error, older WordPress installs or hosts without server AVIF support won't accept them, some themes and plugins still expect JPEG only, marketplaces and third-party tools flag them as unsupported, legacy CMS upload forms expect `.jpg` only, or Office and Google Slides refuse to embed them.
 
 The solution is not to stop websites from serving efficient formats. The solution is **conversion when compatibility matters** — WebP or AVIF to JPG for photos, or to PNG for graphics with transparency or sharp text. And because those files might be product shots, client deliverables, or private photos, conversion should happen **locally in the browser** rather than on a stranger's server.
 
@@ -51,7 +51,6 @@ This guide explains when to convert WebP and AVIF down to JPEG or PNG, what qual
 | [JPG vs PNG for output](#convert-to-jpg-or-png) | Photos vs transparency and text |
 | [Quality settings](#quality-settings-that-minimize-loss) | Avoiding visible degradation on re-encode |
 | [Transparency and backgrounds](#handling-transparency) | Flatten onto white, black, or custom color |
-| [Animated WebP caveat](#animated-webp-files) | First-frame still vs video workflow |
 | [Batch conversion in browser](#batch-conversion-without-uploading) | Private, no-script workflow |
 | [Decision table](#quick-decision-table-by-destination) | Which format for each destination |
 | [When NOT to convert](#when-not-to-convert) | Your own website should stay modern |
@@ -111,9 +110,7 @@ The right output format depends on the content, not just the input format.
 
 If the WebP or AVIF source was originally a photo with no transparency, convert to JPEG. If it was a graphic, screenshot, or anything with transparency or sharp text, convert to PNG.
 
-<Callout title="Animated WebP caveat" variant="warning">
-Animated WebP files contain multiple frames. Most converters extract only the **first frame** as a still image. If you need animation, convert to MP4 or WebM video instead — those formats compress better than GIF and play everywhere modern. Only fall back to GIF for tiny, short loops under 1 MB.
-</Callout>
+**Animated WebP note:** Most converters export only the first frame as a still image. If you saved an animated WebP and need the motion, that is a video workflow — outside the scope of this conversion guide.
 
 ## Quality settings that minimize loss
 
@@ -133,27 +130,21 @@ WebP and AVIF are already **lossy-compressed**. When you decode them and re-enco
 
 ### Chroma subsampling and text
 
-JPEG defaults to **4:2:0 chroma subsampling**, which saves bytes by reducing color detail. That is fine for photos but can blur small text or sharp UI edges. If your image contains text overlays or hard-edged graphics, use **4:4:4 chroma** (sometimes labeled "no subsampling" or "highest quality") or switch to PNG.
+JPEG defaults to **4:2:0 chroma subsampling**, which saves bytes by reducing color detail. That is fine for photos but can blur small text or sharp UI edges. If your image contains text overlays or hard-edged graphics, tools that expose chroma settings can encode with **4:4:4 chroma** (sometimes labeled "no subsampling" or "highest quality") — or switch to PNG for guaranteed sharpness.
 
 ### Keep or strip EXIF
 
 If the WebP or AVIF file contains EXIF metadata — camera settings, GPS location, timestamps — decide intentionally whether to preserve it. For public uploads, **strip EXIF** to protect privacy. For archival or client deliverables where provenance matters, keep it.
 
-Assetmelt Studio and most browser tools strip EXIF by default. Command-line tools like `exiftool` can copy metadata across formats if needed.
+Assetmelt Studio's metadata mode defaults to **Strip all** (drops EXIF, GPS, and ICC profiles). You can change it to **Strip GPS** (keeps camera and color data, removes location) or **Keep** (writes a lossy-safe subset into JPEG, WebP, and PNG). Check the metadata control in the studio settings panel before batch export. Command-line tools like `exiftool` can copy full metadata across formats when needed.
 
 ## Handling transparency
 
 WebP and AVIF support alpha transparency. JPEG does not. When you convert a transparent WebP or AVIF to JPEG, the alpha channel must be **flattened onto a background color**.
 
-Most tools default to **black**. That is fine for photos but disastrous for a logo on a transparent background — you get a black box around it.
+Most encoders flatten transparent pixels onto **black** or opaque during encode. That is fine for opaque photos but produces visible halos or boxes around logos and graphics that had alpha. Preview edges carefully.
 
-### Choose your background color intentionally
-
-- **White background** — safe default for product shots, UI screenshots, most web images
-- **Black background** — only when the image is meant for dark contexts
-- **Custom color** — match the destination page background if known
-
-PNG preserves transparency exactly. If you need the alpha channel intact, convert WebP or AVIF to PNG instead of JPEG.
+PNG preserves transparency exactly. If you need the alpha channel intact, convert WebP or AVIF to PNG instead of JPEG. For JPEG output from transparent sources, verify that edges look acceptable before committing to a batch conversion.
 
 <Callout title="Transparency decision flowchart" variant="info">
 Does the image have transparency? → Yes → Will the destination support PNG? → Yes → Convert to PNG. → No → Flatten to JPEG on white or custom background. → No transparency? → Convert photo content to JPEG, graphic content to PNG based on sharpness needs.
@@ -165,21 +156,6 @@ WebP and AVIF often embed **sRGB** or wider color spaces like Display P3. JPEG f
 
 Good conversion tools preserve or convert to sRGB automatically. If colors look washed out or oversaturated after conversion, check that the ICC profile was handled correctly. For print shops, ask whether they want sRGB or Adobe RGB before exporting.
 
-## Animated WebP files
-
-Animated WebP is rare compared to GIF, but it exists — usually as a modern replacement for small looping animations.
-
-### What happens on conversion
-
-Most image converters treat animated WebP as a still image and export **only the first frame**. If you convert an animated WebP to JPEG or PNG, you lose the animation.
-
-### Better workflow for animation
-
-- **Short loops under 1 MB:** Convert to GIF if the destination requires it, but expect much larger file sizes.
-- **Video-like content:** Convert to **MP4 or WebM video** instead — those formats compress better than GIF and play everywhere modern.
-- **Static frame extraction:** If you intentionally want one frame, convert to JPEG or PNG as usual.
-
-For true animation needs, see the separate guide on [replacing animated GIFs](#) (link once PR #9 merges).
 
 ## Batch conversion without uploading
 
@@ -187,11 +163,11 @@ If you have a folder of WebP or AVIF files saved from websites, client shares, o
 
 ### Browser-based batch workflow
 
-1. Open <ToolLink tool="batch-image-compressor">Assetmelt Studio</ToolLink>.
+1. Open the [batch image compressor](/tools/batch-image-compressor) or go directly to [Studio](/studio).
 2. Drop all WebP and AVIF files into the queue — mixed input formats are fine.
 3. Choose output format: **JPEG** for photos, **PNG** for graphics with transparency or text.
 4. Set quality: start at **85–90 for JPEG**, or **lossless for PNG**.
-5. Set max dimension if you do not need full resolution (e.g. 1920px for web, 2048px for print).
+5. Set max dimension if you do not need full resolution (e.g. 1920px for web; for print, keep full resolution or follow the shop's pixel requirements).
 6. Process the queue — conversion happens locally in the browser via WASM codecs.
 7. Download individual files or export as a ZIP.
 
@@ -201,20 +177,162 @@ This workflow keeps private photos, client deliverables, and product shots on yo
 
 ### When to resize during conversion
 
-Conversion alone does not fix oversized images. If the WebP or AVIF source is 4000px wide and your destination displays it at 800px, **resize to 1600–2048px** (2× display size for Retina) before exporting. That saves more bytes than aggressive quality reduction and avoids uploading huge files unnecessarily.
+Conversion alone does not fix oversized images. If the WebP or AVIF source is 4000px wide and your destination displays it at 800px, **resize to 1600–2048px** (2x display size for Retina) before exporting. That saves more bytes than aggressive quality reduction and avoids uploading huge files unnecessarily.
 
 ## Quick decision table by destination
 
 | Destination | Output format | Quality setting | Max dimension | Strip EXIF |
 | --- | --- | --- | --- | --- |
 | Email campaign | JPEG | 80–85 | 600–800px | Yes |
-| Print shop / holiday cards | JPEG | 90–95 | Full resolution | Depends on shop |
+| Print shop / holiday cards | JPEG | 90–95 | Full resolution (see note below) | Depends on shop |
 | WordPress / Shopify upload | WebP if accepted, else JPEG | 82–87 | 1920–2048px | Yes for public |
 | Client deliverable (Office/Slides) | JPEG for photos, PNG for graphics | 85–90 | 1920px | Depends on client |
 | Ad manager (Facebook, Google Ads) | JPEG | 82–87 | 1200–1920px | Yes |
 | Legacy CMS upload form | JPEG or PNG | 85–90 | 1920px | Yes |
 | Windows share folder | JPEG | 85–90 | 1920px | Depends |
 | Social media scheduler | JPEG | 82–87 | 1200–1920px | Yes |
+
+**Print resolution note:** Holiday cards, photo books, and most print shops expect **~300 pixels per inch (ppi)** at the final print size. A 5x7-inch card needs at least 1500x2100 pixels. An 8x10 print needs 2400x3000 pixels. Keep the full camera resolution (or convert from the original source, not from a web-sized WebP). Upscaling a 1200px WebP to 3000px will not add detail — find the original camera file instead.
+
+## Holiday cards and photo prints
+
+December is peak season for ordering holiday cards, photo gifts, and prints. If you saved photos from modern websites — gift guides, product shots, event galleries — those files are probably WebP or AVIF. Most print shops **only accept JPEG**.
+
+### Pixel dimensions for common print sizes
+
+Print shops calculate from **pixels per inch (ppi)**. Standard photo printing expects **300 ppi**. Minimum acceptable for many shops is 200 ppi, but that visibly degrades fine detail and text.
+
+| Print size | Pixels needed at 300 ppi | Pixels needed at 200 ppi (minimum) |
+| --- | --- | --- |
+| 4x6 inch | 1200 x 1800 | 800 x 1200 |
+| 5x7 inch | 1500 x 2100 | 1000 x 1400 |
+| 8x10 inch | 2400 x 3000 | 1600 x 2000 |
+| 11x14 inch | 3300 x 4200 | 2200 x 2800 |
+| Greeting card (folded 5x7) | 2100 x 1500 (landscape) | 1400 x 1000 |
+
+**Critical:** If your WebP or AVIF source is only 1200px wide and you need a 5x7 card, **go back to the original camera file**. Upscaling does not add detail. The WebP you saved from a blog post is a web-sized derivative — not suitable for printing.
+
+If you shot the photo yourself, export from the camera RAW, full-resolution JPEG, or master TIFF. If a client sent you a 1920px WebP, ask for the original.
+
+### Holiday card workflow
+
+1. Find the **original** camera file or highest-resolution source available.
+2. If the source is WebP/AVIF larger than the print requirement, convert at full resolution.
+3. Output: **JPEG quality 92–95**, **sRGB** color space.
+4. Verify pixel dimensions meet the shop's minimums (usually 300 ppi x print size).
+5. Upload to the print service.
+
+Many Shutterfly, Snapfish, and similar services now accept WebP uploads — but conversion to JPEG still guarantees compatibility if the uploader rejects it or transcodes poorly.
+
+## Email campaigns and newsletters
+
+Email clients are the **least modern** destination for images. While web browsers universally support WebP, most email clients strip or block it. AVIF is even worse — almost no email renderer supports it.
+
+If you are embedding images directly in an email campaign (not linking to a web page), convert to **JPEG or PNG** before upload.
+
+### Why email rejects WebP and AVIF
+
+- **Outlook (desktop)** — no WebP or AVIF support
+- **Apple Mail** — supports WebP on recent macOS/iOS, but older versions do not
+- **Gmail (web)** — strips or proxies WebP inconsistently; AVIF blocked
+- **Mailchimp, Constant Contact, and similar tools** — often transcode uploads to JPEG anyway
+
+The safe path is JPEG for photos, PNG for graphics and logos with transparency.
+
+### Email image sizing
+
+Keep email images **under 200 KB** per file, ideally under 100 KB. Mobile data plans and slow connections penalize heavy emails.
+
+| Email image type | Recommended size | Format |
+| --- | --- | --- |
+| Hero banner (600px wide) | 80–120 KB | JPEG quality 80–85 |
+| Product thumbnail (300px) | 30–50 KB | JPEG quality 75–82 |
+| Logo / icon (150–200px) | 10–20 KB | PNG or JPEG |
+| Button graphic | under 10 KB | PNG |
+
+If your source WebP is 1920px and you need a 600px email banner, **resize to 600–800px wide** during conversion — that alone will save most of the bytes.
+
+For detailed email image workflows, see [how to compress images without losing quality](/blog/image-compression/how-to-compress-images-without-losing-quality) and [compress images in the browser](/blog/image-compression/compress-images-in-browser).
+
+## Check the result before batch export
+
+Conversion is not fire-and-forget. Always verify at least one converted file before processing hundreds.
+
+### What to check
+
+1. **Compare at display size** — not fullscreen zoom. Open the converted JPEG at the size your destination will show it (email: 600px; print preview: actual card size; web thumbnail: 400px).
+2. **File size vs destination limit** — email platforms often cap attachments at 10–20 MB total. Ad managers may reject images over 150 KB. Check the converted file size against the destination's rules.
+3. **Transparency edges and halos** — if you converted a transparent WebP or AVIF to JPEG, zoom in on edges (logos, cutouts, badges). If you see dark halos or color fringing, the flatten happened poorly. Switch to PNG or find a source without transparency.
+4. **Text sharpness** — if the image contains small text or UI elements, zoom to 100% and verify legibility. Blurry text means lossy JPEG quality was too aggressive, or chroma subsampling blurred it. Raise quality or use PNG.
+5. **Color accuracy** — compare side by side to the original. If colors shifted dramatically (washed out or oversaturated), ICC profile handling may have failed. For critical color work (product shots, prints), re-export with explicit sRGB tagging.
+
+If the test file passes, process the rest of the batch with the same settings. If it fails, adjust quality, resize, or format and re-test before committing to the full queue.
+
+### Quick test checklist
+
+Before batch-converting 100+ files:
+
+1. Convert one representative file from your batch.
+2. Open it at the destination's display size (not fullscreen).
+3. Check file size is under the destination's limit.
+4. If it had transparency, zoom in on edges.
+5. If it contains text, verify sharpness at 100%.
+6. Compare colors side-by-side to the source.
+7. If anything looks wrong, adjust settings and re-test.
+8. Once one file passes, batch the rest with identical settings.
+
+This 2-minute test prevents discovering quality issues after converting an entire folder.
+
+## Office, Docs, and presentation workflows
+
+Google Docs, Microsoft Office, Apple Keynote, and similar presentation tools have **inconsistent WebP and AVIF support**. While Google Docs on the web can display WebP in many cases, offline mode and Microsoft Office desktop apps often cannot.
+
+The safest path for wide compatibility:
+
+- **Photos in slides:** Convert to JPEG, 1920px max width, quality 85–90.
+- **Logos and diagrams:** Convert to PNG, or use SVG if the tool supports vector import.
+- **Charts and graphs:** PNG or SVG for crisp lines and text.
+
+If the presentation will be shared with people who may open it in older Office versions, PDF exports, or offline viewers, **JPEG and PNG are the only universally reliable formats**.
+
+### Embedding converted images
+
+Most presentation tools accept drag-and-drop from the file system. After converting:
+
+1. Export WebP/AVIF as JPEG or PNG.
+2. Drag converted files directly into the slide or doc.
+3. Resize in the editor to match your layout.
+4. Verify the final presentation renders correctly in the preview or PDF export before sharing.
+
+If file size matters (email attachment limits, cloud storage), resize images to the displayed dimensions before import — a 4000px wide JPEG embedded at 800px wastes space.
+
+## Marketplace and ecommerce uploads
+
+Shopify, Etsy, eBay, Amazon, and WooCommerce have all updated their platforms over the years, but **support varies by plan, region, theme, and third-party apps**.
+
+### Current marketplace support (as of late 2026)
+
+| Platform | WebP | AVIF | Notes |
+| --- | --- | --- |
+| Shopify | Yes (most themes) | No | Some older themes reject WebP; test your theme |
+| Etsy | No (rejected) | No | JPEG and PNG only |
+| eBay | Mixed (US: yes, some regions: no) | No | JPEG safest for all regions |
+| Amazon Seller Central | No | No | JPEG, PNG, GIF, TIFF only |
+| WooCommerce | Depends on host | Depends on host | Host must support image library for WebP/AVIF |
+
+**General rule:** If you are setting up a new product listing or uploading to a third-party marketplace, convert to JPEG first. Test one upload. If it works, you can try WebP on subsequent uploads — but keep JPEG masters in case a future theme or region rejects it.
+
+For products where image quality drives conversion (jewelry, apparel, home goods), use **JPEG quality 88–92** at the platform's recommended pixel dimensions (usually 2000–2500px for zoom).
+
+## Windows and cross-platform sharing
+
+Windows 10 and 11 can display WebP in Photos and File Explorer **after installing the optional WebP Image Extensions** from the Microsoft Store. Many users never install it. AVIF has no native codec in Windows as of late 2026 without third-party tools.
+
+If you are sharing photos with family, clients, or colleagues on Windows PCs via OneDrive, Dropbox, email, or USB, **JPEG is the safe default**. Recipients can open JPEGs without downloading codec packs.
+
+The same applies to cross-platform archives sent to people whose OS you do not control: **JPEG for photos, PNG for graphics**.
+
+For personal archival on a system you manage, modern formats are fine — but document the codec requirements if someone else may access the archive later.
 
 ## When NOT to convert
 
@@ -254,7 +372,7 @@ Before exporting:
 - [ ] Resized to layout needs — conversion alone does not fix 4000px width.
 - [ ] EXIF stripped for public uploads, kept for archival or client deliverables.
 - [ ] Color space is sRGB for web, or matches print shop requirements.
-- [ ] Animated WebP files handled as first-frame stills or converted to video.
+- [ ] Result checked at display size for quality, transparency edges, and text sharpness.
 - [ ] Originals or masters archived separately for future needs.
 
 ## Related workflows
