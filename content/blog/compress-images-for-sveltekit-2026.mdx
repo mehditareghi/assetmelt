@@ -1,0 +1,637 @@
+---
+title: "How to Compress Images for SvelteKit in 2026: Enhanced Images, AVIF, WebP, and Performance Best Practices"
+description: "Complete guide to optimizing images for SvelteKit — use @sveltejs/enhanced-img for automatic AVIF and WebP generation, prep assets locally before build, implement blur placeholders, serve responsive srcset, and configure CDN loaders for remote images."
+slug: compress-images-for-sveltekit-2026
+publishedAt: 2026-12-07
+keywords:
+  - SvelteKit image optimization
+  - compress images for SvelteKit
+  - enhanced-img SvelteKit
+  - SvelteKit AVIF WebP
+  - Vite image optimization
+  - SvelteKit responsive images
+cluster: image-compression
+heroImage: hero
+heroImageAlt: "Glowing cyan flowing S-shaped ribbon wrapping a magenta image card, with smaller image tiles shrinking to the right behind compression chevrons, on a dark background."
+relatedTools:
+  - batch-image-compressor
+  - avif-compressor
+  - privacy-first-image-compression
+faq:
+  - question: "Does SvelteKit automatically compress images?"
+    answer: "With @sveltejs/enhanced-img, SvelteKit generates AVIF and WebP variants at build time, creates responsive srcset, and strips EXIF metadata. You still need to provide well-sized source images — the plugin downscales but won't invent pixels."
+  - question: "Should I pre-compress images before committing to my SvelteKit repo?"
+    answer: "Yes. Smaller source files mean faster git clones, quicker builds, and better first-load performance. Pre-compress to 1920–2400px max width before commit, then let enhanced-img handle format conversion and responsive sizes."
+  - question: "What is the difference between static/ and src/lib/assets/ images in SvelteKit?"
+    answer: "Images in static/ are served as-is at runtime with no build-time processing. Images imported from src/lib/assets/ can be processed by Vite and enhanced-img plugins. Use imports for optimized delivery; use static/ only for files that must remain unchanged."
+  - question: "Can I use enhanced-img with images from a CMS?"
+    answer: "No. @sveltejs/enhanced-img only processes local files at build time. For CMS or remote images, use a CDN with URL-based transforms (e.g. @unpic/svelte or Cloudinary) and pre-compress originals before uploading to the CMS."
+  - question: "How do I prevent layout shift (CLS) with SvelteKit images?"
+    answer: "Use <enhanced:img> — it automatically reads width and height from the source image and sets them in the markup, so the browser reserves space. For dynamic CDN images, manually provide width and height attributes."
+  - question: "Does enhanced-img work with SvelteKit adapters like Vercel and Cloudflare?"
+    answer: "Yes. Image processing happens at build time, so the generated assets are static. All adapters (Vercel, Netlify, Cloudflare Pages, Node, static) can serve the optimized output."
+---
+
+**SvelteKit image optimization** in 2026 combines build-time automation with intentional source prep. The `@sveltejs/enhanced-img` plugin generates AVIF and WebP variants, creates responsive srcset, strips EXIF metadata, and sets intrinsic dimensions to prevent layout shift — but it cannot fix oversized originals or guess your layout needs. The winning workflow: compress and resize locally before commit, then let the build pipeline handle format conversion and device-specific variants.
+
+This guide covers SvelteKit 2+ with Vite 5+, the stack most teams are using in late 2026. It applies to all adapters (Vercel, Cloudflare, static) because image processing happens at build time, not runtime.
+
+## What this guide covers
+
+| Section | What you'll learn |
+| --- | --- |
+| [Why compress for SvelteKit](#why-compress-for-sveltekit-when-enhanced-img-does-the-work) | What the plugin does and doesn't do |
+| [The optimization split](#the-optimization-split-you-vs-enhanced-img) | Responsibilities: you handle source, SvelteKit handles delivery |
+| [Local prep workflow](#local-prep-workflow-compress-before-commit) | Resize, format, and strip metadata before git |
+| [Setup @sveltejs/enhanced-img](#setup-sveltejsenhanced-img) | Installation, vite.config, and first build |
+| [Using enhanced:img](#using-enhancedimg-correctly) | Markup, sizes, fetchpriority, and intrinsic dimensions |
+| [Static vs imported images](#static-vs-imported-images-in-sveltekit) | When to use static/ vs src/lib/assets/ |
+| [AVIF and WebP strategy](#avif-and-webp-strategy-with-enhanced-img) | How enhanced-img picks formats and when to pre-convert |
+| [Dynamically choosing images](#dynamically-choosing-images-with-importmetaglob) | import.meta.glob for collections and galleries |
+| [CDN loaders for CMS](#loading-images-dynamically-from-a-cdn) | @unpic/svelte, Cloudinary, and remote image workflows |
+| [Build optimization](#optimizing-at-build-time) | Caching, custom widths, and per-image transforms |
+| [Troubleshooting](#common-sveltekit-image-issues) | CLS, slow builds, missing dimensions, format quirks |
+
+## Why compress for SvelteKit when enhanced-img does the work
+
+`@sveltejs/enhanced-img` is powerful — it converts to AVIF and WebP, generates srcset for different screen sizes, strips EXIF, and sets width/height to prevent CLS. That sounds like "commit anything and the build fixes it."
+
+Not quite. Here's what enhanced-img **cannot** fix:
+
+- **Oversized source dimensions** — the plugin can only downscale. If you commit a 6000px camera original, the build processes 6000px even if the largest display size is 1200px.
+- **Already-bloated uploads** — if you commit a 4 MB JPEG, git stores 4 MB forever. Clones are slower, build caches are larger.
+- **Build time at scale** — processing 50 huge images on every build adds minutes. Pre-compressed sources reduce encode time.
+- **Metadata exposure** — enhanced-img strips EXIF, but metadata is in your repo history if you commit it. Strip before commit for true privacy.
+
+The winning strategy: **compress locally** → commit clean assets → let enhanced-img handle format conversion, responsive variants, and delivery optimization for each device.
+
+<Callout title="Compression and Core Web Vitals" variant="info">
+Smaller source files improve LCP on first visits and reduce build times. For deeper Core Web Vitals tuning — priority, fetchpriority, and LCP-specific markup — see [optimize images for Core Web Vitals](/blog/performance-seo/optimize-images-core-web-vitals-lcp).
+</Callout>
+
+## The optimization split: you vs enhanced-img
+
+Think of image optimization as a two-stage pipeline:
+
+| Stage | Your responsibility | enhanced-img responsibility |
+| --- | --- | --- |
+| **Source prep** | Resize to max display width × 2, export clean files, strip metadata, commit small assets | — |
+| **Delivery** | — | Generate AVIF/WebP, create responsive srcset, strip remaining EXIF, set width/height |
+
+You own the bytes before they hit the repo. enhanced-img owns the bytes served to each visitor.
+
+### What @sveltejs/enhanced-img does automatically
+
+- Generates AVIF and WebP variants from your source image
+- Creates multiple sizes for responsive srcset (when you provide `sizes`)
+- Strips EXIF metadata for privacy
+- Sets intrinsic `width` and `height` to prevent layout shift (CLS)
+- Wraps `<img>` in `<picture>` with format and size sources
+- Caches processed images in `node_modules/.cache/imagetools` for fast rebuilds
+
+### What you must do manually
+
+- Resize originals to reasonable max dimensions (e.g., 1920–2400px wide for heroes)
+- Export to efficient formats before commit (WebP, AVIF, or high-quality JPEG)
+- Strip EXIF metadata from files before committing to repo
+- Set correct `sizes` attribute for responsive delivery
+- Mark LCP images with `fetchpriority="high"` to prioritize loading
+
+## Local prep workflow: compress before commit
+
+Before any image enters your SvelteKit project, run this checklist:
+
+### 1. Resize to display width × 2
+
+Most marketing heroes display at 1200–1600 CSS pixels wide. Export at **2400–3200px max** to cover HiDPI displays. Do not commit 6000px camera originals.
+
+Open the <ToolLink tool="batch-image-compressor">batch image compressor</ToolLink>, set max dimension to 2400px, and export.
+
+### 2. Choose the right format
+
+| Asset type | Best source format for SvelteKit |
+| --- | --- |
+| Hero photography | JPEG or WebP (enhanced-img will generate AVIF/WebP) |
+| Blog inline images | JPEG or WebP |
+| UI screenshots | PNG (enhanced-img will optimize) |
+| Logos with transparency | PNG or SVG (use SVG when possible) |
+| Product photos | JPEG or WebP |
+
+For best build performance, commit high-quality JPEGs or WebPs and let enhanced-img convert to AVIF. For maximum repo efficiency, pre-convert to WebP or AVIF before commit — enhanced-img will pass them through or optimize minimally.
+
+### 3. Strip metadata
+
+Enable **Strip metadata** in Asset Melt's studio settings. Re-encoding removes EXIF GPS coordinates, device info, and timestamps before commit.
+
+See [privacy-first image compression](/blog/image-compression/privacy-first-image-compression) for why metadata stripping matters for public repos.
+
+### 4. Commit to src/lib/assets/ or static/
+
+```
+/src/lib/assets/hero.webp
+/src/lib/assets/hero-mobile.webp
+```
+
+Or for unprocessed assets that must be served as-is:
+
+```
+/static/images/logo.png
+```
+
+Smaller committed files = faster clones, smaller git history, and faster builds when enhanced-img processes them.
+
+## Setup @sveltejs/enhanced-img
+
+### Installation
+
+```bash
+npm i -D @sveltejs/enhanced-img
+```
+
+### Configure vite.config.js
+
+Add `enhancedImages()` before the `sveltekit()` plugin:
+
+```js
+import { sveltekit } from '@sveltejs/kit/vite'
+import { enhancedImages } from '@sveltejs/enhanced-img'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [
+    enhancedImages(), // must come before sveltekit()
+    sveltekit()
+  ]
+})
+```
+
+### First build
+
+The first build after adding enhanced-img will be slower as images are processed. Subsequent builds use the cache in `node_modules/.cache/imagetools` and are fast.
+
+## Using enhanced:img correctly
+
+### Basic usage with static import
+
+```svelte
+<script>
+  import heroSrc from '$lib/assets/hero.webp'
+</script>
+
+<enhanced:img 
+  src="./hero.webp" 
+  alt="Asset Melt studio compressing images locally"
+  fetchpriority="high"
+  sizes="min(1280px, 100vw)"
+/>
+```
+
+**Key attributes:**
+
+- `src` — relative path or imported asset with `?enhanced` query
+- `alt` — required, descriptive alt text
+- `fetchpriority="high"` — use on LCP image only; prioritizes loading
+- `sizes` — tells browser which srcset width to fetch; critical for responsive delivery
+- `width` and `height` — optional; enhanced-img infers them automatically
+
+### Width and height (preventing CLS)
+
+enhanced-img automatically reads dimensions from the source file and sets `width` and `height` attributes. The browser reserves space, preventing layout shift.
+
+If you style the image with CSS, the intrinsic dimensions ensure correct aspect ratio:
+
+```svelte
+<enhanced:img 
+  src="./product.webp" 
+  alt="Oak dining table"
+  sizes="(min-width: 768px) 50vw, 100vw"
+/>
+
+<style>
+  :global(enhanced\:img) {
+    width: 100%;
+    height: auto;
+  }
+</style>
+```
+
+Note: use `enhanced\:img` to escape the colon in CSS selectors.
+
+### Sizes and responsive delivery
+
+For large images like heroes, specify `sizes` so smaller devices fetch smaller variants:
+
+```svelte
+<enhanced:img 
+  src="./hero.webp" 
+  alt="Marketing hero"
+  sizes="min(1920px, 100vw)"
+  fetchpriority="high"
+/>
+```
+
+If `sizes` is not provided, enhanced-img generates a HiDPI (2×) and standard (1×) variant only. When `sizes` is set, it generates multiple widths (smallest is 540px by default) and populates `srcset`.
+
+For custom widths, use the `w` query parameter:
+
+```svelte
+<enhanced:img 
+  src="./hero.webp?w=1920;1280;640" 
+  alt="Hero"
+  sizes="(min-width: 1920px) 1920px, (min-width: 1280px) 1280px, 640px"
+/>
+```
+
+### Fetchpriority for LCP images
+
+Mark your largest contentful paint (LCP) image with `fetchpriority="high"` and avoid `loading="lazy"`:
+
+```svelte
+<enhanced:img 
+  src="./hero.webp" 
+  alt="Hero"
+  fetchpriority="high"
+  sizes="100vw"
+/>
+```
+
+For below-the-fold images, omit `fetchpriority` and let the browser lazy-load by default.
+
+## Static vs imported images in SvelteKit
+
+### Imported images (recommended for optimized assets)
+
+Images imported from `src/lib/assets/` are processed by Vite and enhanced-img:
+
+```svelte
+<script>
+  import hero from '$lib/assets/hero.webp'
+</script>
+
+<enhanced:img src={hero} alt="Hero" />
+```
+
+Or reference directly:
+
+```svelte
+<enhanced:img src="./hero.webp" alt="Hero" />
+```
+
+**Pros:**
+
+- Build-time optimization (AVIF, WebP, srcset generation)
+- Automatic dimension inference
+- Hashed filenames for cache-busting
+
+**Cons:**
+
+- Cannot use for dynamic URLs from CMS or user uploads
+
+### Static files (for unprocessed assets)
+
+Images in `static/` are served as-is at runtime with no processing:
+
+```svelte
+<img src="/images/logo.png" alt="Logo" />
+```
+
+**Pros:**
+
+- Simple for logos, favicons, files that must remain unchanged
+
+**Cons:**
+
+- No format conversion or responsive variants
+- No automatic dimensions
+- No cache-busting hashes
+
+**Rule of thumb:** Use imported images from `src/lib/assets/` for photos and graphics that benefit from optimization. Use `static/` only for assets that must be served byte-for-byte (legal docs, specific favicons, legacy compatibility).
+
+## AVIF and WebP strategy with enhanced-img
+
+enhanced-img automatically generates AVIF and WebP variants from your source image. The browser picks the best supported format via `<picture>` with multiple `<source>` elements.
+
+### Should you pre-convert to AVIF before commit?
+
+**Commit JPEG or WebP** when:
+
+- You want simpler source files
+- You need editable masters
+- Build time is not a bottleneck
+
+**Commit AVIF** when:
+
+- Repo size matters (AVIF is smallest)
+- You want to minimize build processing time
+- The image is a large hero or LCP candidate
+
+### Example: commit high-quality JPEG, let enhanced-img convert
+
+```
+/src/lib/assets/hero.jpg (600 KB JPEG quality 90)
+```
+
+After build, enhanced-img generates:
+
+```
+hero-<hash>.avif (140 KB)
+hero-<hash>.webp (220 KB)
+hero-<hash>.jpg (600 KB, fallback)
+```
+
+The browser picks AVIF if supported, WebP otherwise, JPEG as final fallback.
+
+### Example: commit pre-compressed WebP
+
+```
+/src/lib/assets/hero.webp (200 KB WebP quality 82)
+```
+
+After build:
+
+```
+hero-<hash>.avif (130 KB, enhanced-img generated)
+hero-<hash>.webp (200 KB, optimized or passed through)
+```
+
+Pre-compressing saves build time and keeps your repo smaller.
+
+Read [AVIF vs WebP](/blog/format-conversion/avif-vs-webp-2026) for format tradeoffs.
+
+## Dynamically choosing images with import.meta.glob
+
+For collections or galleries where you need to process multiple images at build time, use `import.meta.glob` with the `?enhanced` query:
+
+```svelte
+<script>
+  const imageModules = import.meta.glob(
+    '$lib/assets/gallery/*.{jpg,png,webp}',
+    {
+      eager: true,
+      query: {
+        enhanced: true
+      }
+    }
+  )
+</script>
+
+{#each Object.entries(imageModules) as [path, module]}
+  <enhanced:img 
+    src={module.default} 
+    alt="Gallery image"
+    sizes="(min-width: 768px) 33vw, 100vw"
+  />
+{/each}
+```
+
+This processes every image in the glob at build time and generates responsive variants for each.
+
+### Dynamically choosing a single image
+
+```svelte
+<script>
+  import imageA from '$lib/assets/a.jpg?enhanced'
+  import imageB from '$lib/assets/b.jpg?enhanced'
+  
+  let selectedImage = imageA
+</script>
+
+<enhanced:img src={selectedImage} alt="Selected" />
+```
+
+## Loading images dynamically from a CDN
+
+For CMS images, user uploads, or any image not available at build time, enhanced-img cannot help. Use a CDN with URL-based transforms.
+
+### @unpic/svelte (CDN-agnostic)
+
+[@unpic/svelte](https://unpic.pics/img/svelte/) supports Cloudinary, Imgix, Contentful, Storyblok, and many more:
+
+```bash
+npm i @unpic/svelte
+```
+
+```svelte
+<script>
+  import { Image } from '@unpic/svelte'
+</script>
+
+<Image
+  src="https://res.cloudinary.com/demo/image/upload/v1234/sample.jpg"
+  alt="CMS image"
+  width={1200}
+  height={800}
+  layout="constrained"
+/>
+```
+
+@unpic/svelte generates srcset and format sources by transforming the CDN URL. You must provide `width` and `height` manually.
+
+### Cloudinary direct
+
+```svelte
+<script>
+  function cloudinaryUrl(publicId, width) {
+    return `https://res.cloudinary.com/your-cloud/image/upload/f_auto,c_limit,w_${width}/${publicId}`
+  }
+  
+  const publicId = 'sample'
+</script>
+
+<img
+  src={cloudinaryUrl(publicId, 1200)}
+  srcset="{cloudinaryUrl(publicId, 640)} 640w,
+          {cloudinaryUrl(publicId, 1200)} 1200w,
+          {cloudinaryUrl(publicId, 1920)} 1920w"
+  sizes="(min-width: 1024px) 1200px, 100vw"
+  alt="CMS hero"
+  width="1200"
+  height="800"
+/>
+```
+
+**Even with CDN loaders, pre-compress originals before uploading to the CMS.** Cloudinary and Imgix optimize on the fly, but they perform best when source files are already clean.
+
+## Optimizing at build time
+
+### Build cache
+
+enhanced-img caches processed images in `node_modules/.cache/imagetools`. Delete this folder to force regeneration:
+
+```bash
+rm -rf node_modules/.cache/imagetools
+```
+
+The first build after setup or after clearing the cache will be slower. Subsequent builds are fast.
+
+### Custom widths for srcset
+
+Specify widths with the `w` query parameter:
+
+```svelte
+<enhanced:img 
+  src="./hero.webp?w=1920;1280;640;400" 
+  sizes="(min-width: 1920px) 1920px, (min-width: 1280px) 1280px, (min-width: 768px) 640px, 400px"
+  alt="Hero"
+/>
+```
+
+Default smallest width is 540px. Customize when you need smaller thumbnails or specific breakpoints.
+
+### Per-image transforms
+
+Apply transforms like blur, quality, or rotation with query parameters:
+
+```svelte
+<enhanced:img src="./hero.webp?quality=85&blur=0" alt="Hero" />
+```
+
+See [vite-imagetools directives](https://github.com/JonasKruckenberg/imagetools/blob/main/docs/directives.md) for the full list of available transforms.
+
+## Common SvelteKit image issues
+
+### CLS (Cumulative Layout Shift)
+
+**Problem:** Image loads and pushes content down.
+
+**Fix:** Use `<enhanced:img>` — it automatically sets `width` and `height`. For CDN images, manually provide dimensions:
+
+```svelte
+<img src={cmsImageUrl} alt="Alt" width="1200" height="800" />
+```
+
+### Slow first build
+
+**Problem:** Build takes minutes when enhanced-img processes images.
+
+**Cause:** Every image is encoded to multiple formats and sizes on first build.
+
+**Fix:** Accept slow first build. Cache speeds up subsequent builds. Pre-compress aggressively so enhanced-img has less work.
+
+### Image path not found
+
+**Problem:** `Module not found: Can't resolve './hero.webp'`
+
+**Fix:** Ensure the path is relative to the component, or use `$lib/assets/hero.webp` alias. Check that the file exists in `src/lib/assets/`.
+
+### AVIF not generated
+
+**Problem:** Only WebP and JPEG are output.
+
+**Cause:** May be a temporary cache issue or incomplete plugin setup.
+
+**Fix:** Delete `node_modules/.cache/imagetools`, rebuild, and check `node_modules/.vite/` for generated assets.
+
+### Enhanced-img doesn't work with static/
+
+**Problem:** `<enhanced:img src="/static/hero.jpg">` doesn't optimize.
+
+**Cause:** enhanced-img only processes imported assets from `src/`.
+
+**Fix:** Move images to `src/lib/assets/` and import or reference them. Files in `static/` are served as-is.
+
+### LCP image lazy-loaded
+
+**Problem:** Hero image has `loading="lazy"` even though it's above fold.
+
+**Fix:** Add `fetchpriority="high"` and ensure no `loading="lazy"` is set:
+
+```svelte
+<enhanced:img 
+  src="./hero.webp" 
+  alt="Hero"
+  fetchpriority="high"
+/>
+```
+
+## Real-world workflow
+
+**1. Export from design tool**
+
+Export at 2400px max width, JPEG or WebP.
+
+**2. Compress locally**
+
+Drop files into Asset Melt, enable metadata stripping, export to `src/lib/assets/`.
+
+**3. Commit**
+
+```bash
+git add src/lib/assets/hero.webp
+git commit -m "feat: add hero image for Q4 campaign"
+```
+
+**4. Use in component**
+
+```svelte
+<script>
+  import hero from '$lib/assets/hero.webp'
+</script>
+
+<section class="hero">
+  <enhanced:img 
+    src={hero} 
+    alt="Q4 campaign hero: woman using laptop in cafe"
+    fetchpriority="high"
+    sizes="100vw"
+  />
+</section>
+
+<style>
+  .hero {
+    width: 100%;
+    height: 100vh;
+  }
+  :global(.hero enhanced\:img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+</style>
+```
+
+**5. Verify**
+
+Run Lighthouse on mobile, check LCP element. If it's the hero image and LCP is under 2.5s on 4G, you're good.
+
+## SvelteKit vs Next.js vs WordPress compression
+
+| Platform | Optimization approach | Your prep step |
+| --- | --- | --- |
+| **SvelteKit** | Build-time via enhanced-img; generates AVIF/WebP/srcset | Resize and format before commit |
+| **Next.js** | Server-side on demand via next/image; caches variants | Resize and format before commit — see [compress for Next.js](/blog/image-compression/compress-images-for-nextjs-2026) |
+| **WordPress** | Plugin-based; varies by CDN | Compress before media library upload — see [compress for WordPress](/blog/image-compression/compress-images-for-wordpress) |
+
+SvelteKit's build-time approach means no server-side encoding at runtime — all variants are static. Next.js optimizes on first request and caches. WordPress relies on plugins and CDNs. All three benefit from pre-compressed source files.
+
+## Adapter considerations
+
+### Vercel, Netlify, Cloudflare Pages
+
+All work identically because image processing happens at build time. The generated static assets (AVIF, WebP, JPEG) are deployed like any other file.
+
+### adapter-static
+
+Perfect for GitHub Pages, S3, or any static host. All image variants are generated during build and committed to the output directory.
+
+### adapter-node
+
+Images are served as static assets from the build output. No runtime image processing.
+
+### No adapter-specific config needed
+
+Unlike Next.js where CDN-specific loaders exist, SvelteKit's build-time approach works everywhere. The only difference is where you deploy the static assets.
+
+## Getting started today
+
+1. Install `@sveltejs/enhanced-img` and configure `vite.config.js`.
+2. Audit `src/lib/assets/` and find images over 500 KB.
+3. Re-export at 1920–2400px max width as WebP or JPEG.
+4. Commit the smaller files and delete oversized originals.
+5. Replace `<img>` tags with `<enhanced:img>` in your components.
+6. Add `fetchpriority="high"` and `sizes` to your LCP hero image.
+7. Rebuild and verify with Lighthouse that LCP improved.
+
+<StudioCta label="Compress your SvelteKit images locally" />
+
+**Related reading:** [Compress images without losing quality](/blog/image-compression/how-to-compress-images-without-losing-quality) · [AVIF vs WebP](/blog/format-conversion/avif-vs-webp-2026) · [Privacy-first compression](/blog/image-compression/privacy-first-image-compression) · [Optimize for Core Web Vitals](/blog/performance-seo/optimize-images-core-web-vitals-lcp)
