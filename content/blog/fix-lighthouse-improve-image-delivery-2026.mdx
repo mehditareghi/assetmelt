@@ -1,0 +1,331 @@
+---
+title: "Fix Lighthouse's Improve Image Delivery Insight in 2026"
+description: "Lighthouse 13 replaced classic image audits with performance insights. Learn what Improve image delivery, LCP request discovery, and LCP breakdown flag, how to read estimated savings, and how to fix formats, quality, srcset, and priority — then verify against real-user CrUX LCP."
+slug: fix-lighthouse-improve-image-delivery-2026
+publishedAt: 2026-12-14
+keywords:
+  - Lighthouse improve image delivery
+  - Lighthouse image delivery insight
+  - LCP request discovery
+  - LCP breakdown insight
+  - fix Lighthouse image audits 2026
+  - PageSpeed Insights image optimization
+  - Core Web Vitals LCP images
+cluster: performance-seo
+heroImage: hero
+heroImageAlt: "Dark neon abstract scene with compressed image tiles flowing toward a performance gauge"
+relatedTools:
+  - batch-image-compressor
+  - avif-compressor
+faq:
+  - question: "What happened to Lighthouse's Serve images in next-gen formats audit?"
+    answer: "In Lighthouse 13, modern-image-formats, uses-optimized-images, uses-responsive-images, and efficient-animated-content were consolidated into the Improve image delivery insight (image-delivery-insight). The old audit IDs are no longer in the report or JSON. Performance scoring is still driven by metrics, not by these insight rows."
+  - question: "How should I read estimated savings in Improve image delivery?"
+    answer: "Savings are lab estimates that compare each image's download size to an efficient bytes-per-pixel target for its format. Images with under 4 KiB of estimated savings are not flagged. Treat the numbers as a prioritization signal — fix the largest opportunities first — then confirm LCP and CrUX after deploy."
+  - question: "Does fixing Improve image delivery automatically fix LCP?"
+    answer: "Not always. Smaller bytes mainly shorten resource load duration. If discovery is late (lazy-loaded hero, CSS background, client-rendered image), LCP request discovery and LCP breakdown matter more. Fix bytes and discovery together when the LCP element is an image."
+  - question: "Should I preload every image Lighthouse mentions?"
+    answer: "No. Preload only the LCP candidate when the browser cannot discover it early enough from HTML. Over-preloading creates bandwidth contention. Prefer fetchpriority=\"high\" on a discoverable LCP <img>, and use preload with imagesrcset/imagesizes when the URL is late or CSS-driven."
+  - question: "Why do Lighthouse and Search Console disagree on LCP?"
+    answer: "Lighthouse is a lab simulation on a single device and network profile. CrUX (Search Console Core Web Vitals) is a rolling 28-day field distribution from real Chrome users. Lab insights tell you what to change; field LCP at the 75th percentile tells you whether real users improved."
+  - question: "Can I fix these insights without uploading images to a cloud optimizer?"
+    answer: "Yes. Encode AVIF and WebP, resize to display widths, and hit size budgets locally in the browser with Asset Melt, then upload finished files to your CMS or CDN. That keeps NDA assets private and avoids stacking multiple lossy pipelines."
+---
+
+**Lighthouse no longer greets you with four separate image audits.** Since the move to shared performance insights — default in Lighthouse 12 reports, with the classic audits removed in [Lighthouse 13](https://developer.chrome.com/blog/lighthouse-13-0) — image work shows up as **Improve image delivery**, alongside **LCP request discovery** and **LCP breakdown**. The score still comes from metrics. The insights tell you *why* the LCP image (or the rest of the page weight) is slow.
+
+This guide maps each insight to a concrete fix: formats and quality for byte waste, `srcset`/`sizes` for oversized candidates, and `fetchpriority` / careful preload for late discovery. Compress locally with the <ToolLink tool="batch-image-compressor">batch image compressor</ToolLink> or <ToolLink tool="avif-compressor">AVIF compressor</ToolLink>, then verify against CrUX — not only a green lab row.
+
+## What this guide covers
+
+| Insight | Old audits it replaces | Your job |
+| --- | --- | --- |
+| [Improve image delivery](#improve-image-delivery-what-it-flags) | `modern-image-formats`, `uses-optimized-images`, `uses-responsive-images`, `efficient-animated-content` | Shrink download size |
+| [LCP request discovery](#lcp-request-discovery) | `prioritize-lcp-image`, `lcp-lazy-loaded` | Start the LCP request earlier |
+| [LCP breakdown](#lcp-breakdown) | `largest-contentful-paint-element` (informational phases) | See which LCP subpart dominates |
+
+Cluster context: this is a supporting guide in **Performance & SEO**. For the full SEO pipeline start with the pillar [Image SEO in 2026](/blog/performance-seo/image-seo-guide-2026). For the Core Web Vitals playbook, see [optimize images for Core Web Vitals and LCP](/blog/performance-seo/optimize-images-core-web-vitals-lcp).
+
+## Why Lighthouse moved from audits to insights
+
+Chrome documented the consolidation in [Moving Lighthouse to performance insight audits](https://developer.chrome.com/blog/moving-lighthouse-to-insights) and shipped the cleanup in [What's new in Lighthouse 13](https://developer.chrome.com/blog/lighthouse-13-0) (published October 10, 2025). Key facts that matter for day-to-day work:
+
+- Insights are shared between Lighthouse reports and the DevTools Performance panel Insights sidebar.
+- Lighthouse 13 **removes** the replaced audits from the report **and** the underlying JSON.
+- **Performance scoring is unchanged** — it remains metric-based. Clearing an insight does not add points by itself; faster LCP, INP, and CLS do.
+- Lighthouse 13 requires Node 22.19+ for the CLI and landed in Chrome stable with Chrome 143.
+
+If your runbooks still say “fail `uses-responsive-images`,” update the vocabulary. The remediation is the same; the UI label is **Improve image delivery**.
+
+## Improve image delivery: what it flags
+
+Chrome's official insight doc — [Improve image delivery](https://developer.chrome.com/docs/performance/insights/image-delivery) — states that the insight highlights images with **unnecessarily large download sizes**. Estimated byte savings compare each image's download size to an **efficient bytes-to-pixel ratio** for the format.
+
+**Important threshold:** any image with estimated savings **under 4 KiB is not flagged**. That keeps the table actionable instead of noisy.
+
+In practice you will see recommendations that map to the old audits:
+
+| Recommendation you see | What is wrong | Primary fix |
+| --- | --- | --- |
+| Modern format or higher compression | JPEG/PNG (or similar) exceeds an efficient size for its pixel count | Encode AVIF/WebP; raise compression carefully |
+| Adjust compression | Already WebP/AVIF but still heavy for its pixels | Lower quality or use a size budget |
+| Responsive size | Intrinsic file dimensions much larger than displayed size | Resize + `srcset`/`sizes` |
+| Video instead of GIF | Large animated GIF | Replace with muted video / WebM / MP4; static poster as image |
+
+Those chips are prioritization labels, not separate scores. One oversized hero can dominate estimated savings even when a dozen thumbnails also look imperfect.
+
+### How to read estimated savings without chasing ghosts
+
+1. **Sort by estimated savings** — fix the top one to three URLs first.
+2. **Check whether the URL is the LCP element** — PageSpeed Insights and Lighthouse still surface the LCP element; a 200 KB body image matters less than a 900 KB hero.
+3. **Remember the estimate is format-agnostic optimism** — savings assume an efficient encode. Your visual QA may stop short of the theoretical minimum.
+4. **Re-run after deploy** — stale CDN caches and wrong `Content-Type` make “fixed” files look unchanged.
+
+<Callout title="Lab savings ≠ ranking points" variant="tip">
+Clearing Improve image delivery is evidence you removed wasted bytes. Google still judges experience through field Core Web Vitals. Use the insight to pick work; use CrUX to prove it.
+</Callout>
+
+## Fix formats and quality settings
+
+Byte waste is the common path into this insight. A practical encode order for photographic content:
+
+1. **Resize to the largest real display width × DPR** (often 1.5–2× CSS width), not camera megapixels.
+2. **Encode AVIF** for the primary modern candidate.
+3. **Encode WebP** as a broad fallback.
+4. **Keep MozJPEG / JPEG** for legacy embeds, email, and crawlers that still prefer familiar types in some contexts.
+5. **Strip metadata** for public assets unless you intentionally need EXIF.
+
+Starting quality ranges that match our [best image compression settings](/blog/image-compression/best-image-compression-settings-for-web) guide:
+
+| Format | Typical web photo starting point |
+| --- | --- |
+| AVIF | Quality ~48–62 |
+| WebP | Quality ~78–84 |
+| JPEG | Quality ~82–85 |
+
+If a PageSpeed table still flags a WebP/AVIF file, switch from “guess the quality slider” to a **size budget** (for example under 150–200 KB for a mobile hero). Size-budget mode in Asset Melt searches for the highest quality that fits the cap — closer to how the insight thinks about efficient bytes per pixel.
+
+UI screenshots and sharp text often fail aggressive lossy AVIF. Use PNG, lossless WebP, or WebP 90+ for those. Photographic heroes are where AVIF wins are largest — see [AVIF vs WebP in 2026](/blog/format-conversion/avif-vs-webp-2026).
+
+### Markup that actually serves the modern file
+
+```html
+<picture>
+  <source srcset="/images/hero.avif" type="image/avif" />
+  <source srcset="/images/hero.webp" type="image/webp" />
+  <img
+    src="/images/hero.jpg"
+    alt="Descriptive alt text for the hero"
+    width="1200"
+    height="630"
+    fetchpriority="high"
+  />
+</picture>
+```
+
+Put AVIF first. Always set `type` on `<source>`. Always set `width` and `height` on `<img>` so CLS does not regress while you chase LCP.
+
+## Fix responsive sizing (`srcset` and `sizes`)
+
+When the insight says the file is larger than its displayed dimensions, compression alone is the wrong first move. A 2400×1600 JPEG squeezed into a 360 CSS-pixel column still downloads ~four times the needed pixels on a 2× screen if you serve one huge candidate.
+
+Generate a short width ladder from one master in the batch compressor, then declare layout width honestly:
+
+```html
+<img
+  src="/images/hero-800.webp"
+  srcset="
+    /images/hero-800.webp 800w,
+    /images/hero-1200.webp 1200w,
+    /images/hero-1600.webp 1600w
+  "
+  sizes="(min-width: 1024px) 720px, 100vw"
+  width="1200"
+  height="800"
+  alt="Product hero on a concrete backdrop"
+  fetchpriority="high"
+/>
+```
+
+Common `sizes` mistakes that keep Improve image delivery red:
+
+- Omitting `sizes` so the browser assumes `100vw` and picks an oversized file.
+- Copy-pasting `sizes="100vw"` into a half-width column layout.
+- Shipping one 1920px file “for retina” to every phone without smaller candidates.
+
+For deeper markup patterns, use the [responsive images guide](/blog/performance-seo/responsive-images-guide). Art direction (different crops per breakpoint) belongs in `<picture>` with media queries — still generate each crop at a sane intrinsic size.
+
+## Animated content: when the insight points at GIFs
+
+Large animated GIFs are called out because video codecs deliver the same motion with far fewer bytes. Chrome’s guidance is to prefer MPEG-4 / WebM (and similar) for animation and keep PNG/WebP for stills. If marketing insists on a looping badge, try:
+
+- A short muted `<video autoplay loop muted playsinline>` with a poster frame.
+- A static WebP/AVIF when motion is decorative.
+
+Do not spend a week on GIF dithering if a five-second WebM removes hundreds of kilobytes from the insight table.
+
+## LCP request discovery
+
+[LCP request discovery](https://developer.chrome.com/docs/performance/insights/lcp-discovery) focuses on **when** the browser starts the LCP image request — not how many bytes it weighs. Chrome’s pass criteria when LCP is an image:
+
+1. Use `fetchpriority="high"` on the image **or** its preload.
+2. Make the image **discoverable from the main document** (in the HTML, or via preload).
+3. **Avoid** `loading="lazy"` on that image.
+
+If you preload, set `fetchpriority="high"` on **both** the preload and the `<img>`. A bare preload without the priority hint under-delivers.
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| Request starts after layout / JS | Client-rendered hero, CSS `background-image` | Prefer real `<img>` / `<picture>` in initial HTML |
+| Request delayed deliberately | `loading="lazy"` on LCP | Remove lazy; keep lazy for below-fold only |
+| Competing with other assets | No priority hint | Add `fetchpriority="high"` on the LCP image only |
+| Wrong candidate preloaded | Static preload ignores `srcset` | Use `imagesrcset` / `imagesizes` on the preload |
+
+```html
+<link
+  rel="preload"
+  as="image"
+  href="/images/hero-1200.avif"
+  imagesrcset="/images/hero-800.avif 800w, /images/hero-1200.avif 1200w"
+  imagesizes="100vw"
+  type="image/avif"
+  fetchpriority="high"
+/>
+```
+
+Preload is optional when the LCP `<img>` is already in the first HTML response. Prefer the simpler markup path first — see [image lazy loading best practices](/blog/performance-seo/image-lazy-loading-best-practices-2026) for the “never lazy the hero” rule in depth, and [how images affect LCP](/blog/performance-seo/how-images-affect-lcp) for the discovery timeline.
+
+## LCP breakdown
+
+[LCP breakdown](https://developer.chrome.com/docs/performance/insights/lcp-breakdown) (also shown as LCP phases in the Performance panel) is informational whenever LCP was measured. It splits time into four subparts:
+
+| Subpart | Meaning | Image-related lever |
+| --- | --- | --- |
+| **TTFB** | First byte of the HTML document | Hosting, redirects, edge cache — not codecs |
+| **Resource load delay** | After TTFB until the LCP resource request starts | Discovery, priority, avoid lazy LCP |
+| **Resource load duration** | Download time of the LCP resource | Format, quality, responsive size, CDN |
+| **Element render delay** | After the resource finishes until paint | Main-thread work, late styles, fonts |
+
+Chrome’s guidance: aim for LCP **≤ 2.5 s**, and spend most of that time on **loading the resource**, not sitting in delay phases. That maps cleanly to tooling:
+
+- Long **load delay** → LCP request discovery fixes.
+- Long **load duration** → Improve image delivery fixes (bytes + correct candidate).
+- Long **TTFB** → server/CDN work; compressing the hero will not help much.
+- Long **render delay** → something else is blocking paint after bytes arrived.
+
+Use this insight to stop arguing about AVIF when the waterfall shows a 1.2 s discovery delay on a 90 KB file.
+
+## Worked example: one landing-page hero
+
+Imagine a marketing homepage whose mobile PSI report shows:
+
+- LCP element: `/media/hero-home.jpg` (JPEG, ~1.1 MB, intrinsic 3600×2000, displayed ~390×220 CSS px).
+- **Improve image delivery** lists that URL with a large estimated savings chip for modern format / compression *and* responsive size.
+- **LCP breakdown** shows short TTFB, long **resource load duration**, modest delay.
+- **LCP request discovery** is quiet (image is in HTML, not lazy).
+
+Interpretation: discovery is fine; bytes and dimensions are not. Fix path:
+
+1. Resize master to ~1200–1600px wide (covers 2× phones and typical desktop hero columns).
+2. Encode AVIF + WebP under a 150–200 KB budget; keep a JPEG fallback if needed.
+3. Add `srcset` widths (800 / 1200 / 1600) with `sizes` matching the layout.
+4. Keep `fetchpriority="high"`; do not add lazy loading.
+5. Redeploy and confirm the Network panel requests an AVIF/WebP candidate under a few hundred KB.
+
+Contrast that with a SPA hero injected after hydration: Improve image delivery may look mild (CDN already serves WebP) while **LCP request discovery** and **resource load delay** dominate. Compressing again will not move LCP until the URL appears in the initial HTML or a correctly prioritized preload.
+
+## Where to find the insights in DevTools
+
+You do not need a separate Lighthouse-only workflow anymore. After recording a load in the **Performance** panel, open the **Insights** sidebar. Chrome documented this bridge in [Insights sidebar in the DevTools Performance panel](https://developer.chrome.com/blog/devtools-insights-sidebar): hovering an insight highlights the related timeline regions — useful when LCP breakdown says “delay” but you need to see *which* script or request sat in the way.
+
+Practical habit:
+
+1. Record a mobile-emulated cold load.
+2. Click **LCP breakdown** / phases — zoom into the longest subpart.
+3. Open **Improve image delivery** — jump to the heavy image requests.
+4. Open **LCP request discovery** when the request start looks late on the waterfall.
+
+That keeps diagnosis inside one trace instead of bouncing between a static report and Network guesses.
+
+## Updating CI and old runbooks
+
+If automation still greps Lighthouse JSON for retired IDs, update assertions when you adopt Lighthouse 13+:
+
+| Old audit id | New insight audit id |
+| --- | --- |
+| `modern-image-formats` | `image-delivery-insight` |
+| `uses-optimized-images` | `image-delivery-insight` |
+| `uses-responsive-images` | `image-delivery-insight` |
+| `efficient-animated-content` | `image-delivery-insight` |
+| `prioritize-lcp-image` | `lcp-discovery-insight` |
+| `lcp-lazy-loaded` | `lcp-discovery-insight` |
+| `largest-contentful-paint-element` | `lcp-phases-insight` |
+
+Prefer asserting **metric thresholds** (LCP, CLS, INP) for release gates. Use insight presence as a triage signal for humans, not as a brittle pass/fail that conflates a footer GIF with a shipping blocker.
+
+## A practical triage workflow
+
+When PageSpeed Insights or Lighthouse looks red on images:
+
+1. **Confirm the LCP element** — image URL vs text block.
+2. **Open LCP breakdown** — which subpart dominates?
+3. **If delay dominates** — fix discovery and priority before re-encoding.
+4. **If duration dominates** — open Improve image delivery; attack the largest savings first.
+5. **Re-encode locally** — AVIF + WebP, correct widths, size budget for the hero.
+6. **Ship markup** — `picture`/`srcset`, dimensions, `fetchpriority`, no lazy on LCP.
+7. **Retest lab** — mobile throttling profile, same URL, cold cache.
+8. **Watch field** — Search Console / CrUX for 2–4 weeks.
+
+For a repair checklist oriented around a single oversized hero, pair this with [how to fix large image LCP](/blog/performance-seo/fix-large-image-lcp).
+
+### Local prep checklist (Asset Melt)
+
+| Step | Action |
+| --- | --- |
+| 1 | Export the LCP source (or the whole above-the-fold set) |
+| 2 | Cap max dimension to layout need (often 1920px long edge or less) |
+| 3 | Encode AVIF + WebP (+ JPEG fallback if required) |
+| 4 | Apply a hard size budget for the mobile hero |
+| 5 | Strip metadata for public pages |
+| 6 | Export responsive widths for `srcset` |
+| 7 | Upload finished files — do not re-upload camera originals |
+
+Everything runs in the browser, so unreleased creatives never hit a third-party optimizer.
+
+## Lab insights vs real-user CrUX / LCP
+
+| Signal | What it is | How to use it |
+| --- | --- | --- |
+| Lighthouse / PSI lab | Simulated load; insights + metrics | Diagnose and prioritize fixes |
+| CrUX field LCP | 75th percentile of real Chrome users (28-day window) | Prove production impact |
+| Search Console CWV | URL / origin grouping of field data | Track pass/fail after release |
+
+A page can pass Improve image delivery in the lab and still fail field LCP if real users hit slow TTFB, regional CDN misses, or a different LCP element on popular templates. Conversely, field LCP can look fine while the insight still lists a bloated footer GIF — fix it for bandwidth and future regressions, but do not expect a ranking miracle from a non-LCP asset.
+
+After deploy:
+
+1. Confirm the LCP request in DevTools Network (type, size, priority, start time).
+2. Confirm PSI origin summary and Search Console after traffic accumulates.
+3. Keep a before/after note of the LCP image URL and transfer size — that is the audit trail stakeholders understand.
+
+## Common mistakes in 2026
+
+1. **Hunting retired audit names in JSON** — CI that asserts `modern-image-formats` will break on Lighthouse 13; assert metrics or the new insight IDs instead.
+2. **Re-encoding without fixing `sizes`** — smaller quality on a still-oversized candidate leaves money on the table.
+3. **Lazy-loading the LCP image “for performance”** — it worsens discovery by design.
+4. **Preloading three heroes and a font** — priority is zero-sum; preload the true LCP candidate only.
+5. **Trusting CMS auto-WebP after uploading a 5 MB original** — you still pay decode and often quality loss; prep locally first.
+6. **Ignoring render delay** — more compression cannot fix a main-thread storm after the image already downloaded.
+
+## Getting started today
+
+1. Run PageSpeed Insights (mobile) on your top landing page.
+2. Note Improve image delivery’s top estimated savings and the LCP element URL.
+3. Check LCP breakdown: delay vs duration.
+4. Re-encode the LCP asset to AVIF/WebP under a ~150–200 KB budget at real display width.
+5. Fix markup: discoverable `<img>`, `fetchpriority="high"`, accurate `sizes`, no lazy.
+6. Retest lab, then calendar a CrUX check two to four weeks out.
+
+<StudioCta label="Compress the LCP image locally" to="webp" />
+
+**Related reading:** [Image SEO guide 2026](/blog/performance-seo/image-seo-guide-2026) · [Optimize images for Core Web Vitals](/blog/performance-seo/optimize-images-core-web-vitals-lcp) · [How images affect LCP](/blog/performance-seo/how-images-affect-lcp) · [Fix large image LCP](/blog/performance-seo/fix-large-image-lcp) · [Responsive images guide](/blog/performance-seo/responsive-images-guide) · [Lazy loading best practices](/blog/performance-seo/image-lazy-loading-best-practices-2026)

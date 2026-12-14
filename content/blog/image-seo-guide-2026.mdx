@@ -3,6 +3,7 @@ title: "Image SEO in 2026: Alt Text, Filenames, Formats, and a Local Prep Workfl
 description: "A complete image SEO guide for 2026 — write inclusive alt text, name files for crawlers, ship AVIF and WebP with responsive srcset, strip EXIF metadata, and prep assets locally before WordPress, Shopify, or static deploys."
 slug: image-seo-guide-2026
 publishedAt: 2026-06-19
+updatedAt: 2026-12-14
 keywords:
   - image SEO 2026
   - image alt text guide
@@ -421,7 +422,7 @@ UI screenshots with small text fail as aggressive AVIF. Use PNG, lossless WebP, 
 Track more than rankings:
 
 1. **Google Search Console → Performance → Search appearance → Image** — impressions and clicks from Google Images.
-2. **PageSpeed Insights** — "Properly size images," "Serve images in next-gen formats," LCP element audit.
+2. **PageSpeed Insights / Lighthouse** — **Improve image delivery** (formats, compression, responsive sizing, animated GIFs), plus **LCP request discovery** and **LCP breakdown** when the LCP element is an image.
 3. **Accessibility** — Lighthouse accessibility score; axe DevTools on templates with galleries.
 4. **Core Web Vitals** — Search Console experience report; 28-day CrUX window after deploy.
 5. **Real User Monitoring** — median LCP on product pages before/after a catalog re-export.
@@ -459,6 +460,7 @@ This pillar covers the full image SEO pipeline. Each guide below goes deeper on 
 | [How images affect LCP](/blog/performance-seo/how-images-affect-lcp) | Why image weight dominates Largest Contentful Paint |
 | [Fix large image LCP issues](/blog/performance-seo/fix-large-image-lcp) | Debugging and fixing slow hero delivery |
 | [Optimize images for Core Web Vitals](/blog/performance-seo/optimize-images-core-web-vitals-lcp) | LCP, CLS, and INP tuning beyond alt text |
+| [Fix Lighthouse Improve image delivery](/blog/performance-seo/fix-lighthouse-improve-image-delivery-2026) | Reading Lighthouse 13 image insights, estimated savings, and CrUX |
 | [Image lazy loading best practices](/blog/performance-seo/image-lazy-loading-best-practices-2026) | Native loading="lazy", Intersection Observer, and LCP tradeoffs |
 | [Responsive images guide](/blog/performance-seo/responsive-images-guide) | `srcset`, `sizes`, and art direction in depth |
 | [Image sitemap guide](/blog/performance-seo/image-sitemap-guide) | When and how to add image entries to your sitemap |
