@@ -3,6 +3,7 @@ title: "How to Optimize Images for Core Web Vitals and LCP in 2026"
 description: "A practical guide to fixing image-related Core Web Vitals — shrink LCP hero images, prevent CLS, and serve AVIF and WebP locally before deploy without uploading originals to a cloud optimizer."
 slug: optimize-images-core-web-vitals-lcp
 publishedAt: 2026-06-09
+updatedAt: 2026-12-14
 keywords:
   - Core Web Vitals images
   - LCP image optimization
@@ -39,7 +40,7 @@ The good news: you do not need a CDN rewrite engine or a six-figure image platfo
 
 HTTP Archive data consistently shows images as **45–55% of page weight**. That alone would matter for mobile data plans. For SEO, the sharper problem is LCP: on most pages, the LCP element is a hero `<img>`, a background image, or a large product photo.
 
-When that resource is a 2.4 MB camera JPEG displayed at 800 CSS pixels, the browser still downloads the full file before LCP can fire. PageSpeed Insights flags "properly size images" and "serve images in next-gen formats" because those audits map directly to LCP failures.
+When that resource is a 2.4 MB camera JPEG displayed at 800 CSS pixels, the browser still downloads the full file before LCP can fire. PageSpeed Insights and Lighthouse surface that waste under **Improve image delivery** (the insight that consolidated the old next-gen formats, efficient encoding, responsive sizing, and animated-content audits) — and those bytes map directly to slower LCP.
 
 | Metric | How images affect it | Fix priority |
 | --- | --- | --- |
@@ -171,12 +172,12 @@ Even experienced teams hit these:
 
 Deploy, then verify with tools — not gut feel:
 
-1. **PageSpeed Insights** — check mobile LCP and the "Largest Contentful Paint element" diagnostic.
-2. **Lighthouse** — compare transferred bytes on the LCP request before and after.
+1. **PageSpeed Insights** — check mobile LCP, **Improve image delivery** savings, and the LCP element.
+2. **Lighthouse / DevTools insights** — read **LCP breakdown** (which subpart dominates) and **LCP request discovery** (late start vs heavy bytes). Compare transferred bytes on the LCP request before and after.
 3. **Chrome DevTools → Network** — confirm AVIF serves to supporting browsers (`Content-Type: image/avif`).
 4. **Search Console → Core Web Vitals** — watch the 28-day CrUX window after real traffic hits the new assets.
 
-If LCP does not improve after aggressive image compression, the LCP element may not be an image — inspect the PageSpeed element selector. Text-block LCP needs font and server fixes, not AVIF exports.
+If LCP does not improve after aggressive image compression, the LCP element may not be an image — inspect the PageSpeed element selector. Text-block LCP needs font and server fixes, not AVIF exports. For a dedicated walkthrough of the Lighthouse 13 image insights, see [Fix Lighthouse's Improve Image Delivery insight](/blog/performance-seo/fix-lighthouse-improve-image-delivery-2026).
 
 ### What "good" looks like in 2026
 
